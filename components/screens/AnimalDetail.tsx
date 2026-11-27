@@ -234,7 +234,7 @@ export function AnimalDetail({ id }: { id: string }) {
         </View>
       </Pressable>
       {viewing !== null && gallery.length ? (
-        <Viewer photos={gallery} start={viewing} onClose={() => setViewing(null)} />
+        <Viewer photos={gallery} start={viewing} onClose={() => setViewing(null)} animal={id} profileUrl={heroImage} />
       ) : null}
 
       {sections.bull && family?.bred ? <SireRecord bred={family.bred} offspring={family.offspring.length} /> : null}
@@ -270,7 +270,7 @@ export function AnimalDetail({ id }: { id: string }) {
         </ScrollView>
       ) : null}
 
-      <AnimalPhotos id={id} isCalf={kind === "calf"} hasCalved={isFemaleAdult && (a.parity ?? 0) > 0} />
+      <AnimalPhotos id={id} profileUrl={heroImage} isCalf={kind === "calf"} hasCalved={isFemaleAdult && (a.parity ?? 0) > 0} />
 
       <FamilyTree
         family={family}

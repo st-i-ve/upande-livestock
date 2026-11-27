@@ -3,6 +3,8 @@ import { getClient } from "@/src/services/api";
 import { storage } from "@/src/services/storage";
 
 import { OpsError } from "./opsError";
+import * as ImagePicker from "expo-image-picker";
+
 import { pickCalfPhoto, type PickOutcome } from "./calfPhoto";
 import { uploadFile, type FileAsset } from "./files";
 
@@ -30,7 +32,7 @@ export type AnimalPhoto = {
 
 export type GalleryResult = { photos: AnimalPhoto[]; cached: boolean };
 
-export type PhotoContext = "health_case" | "birth" | "profile";
+export type PhotoContext = "health_case" | "birth" | "profile" | "gallery";
 
 const cacheKey = (id: string) => `gallery:${useAuthStore.getState().instanceUrl}:${id}`;
 
@@ -96,3 +98,48 @@ export async function pickAnimalPhoto(source: "camera" | "gallery" = "camera"): 
 /** Absolute URL for a server-relative file path. */
 export const fileUri = (path: string, base: string) =>
   path.startsWith("/") ? `${base.replace(/\/+$/, "")}${path}` : path;
+
+/** Several pictures from the phone's gallery at once (the camera takes one at a time). */
+export async function pickAnimalPhotos(): Promise<
+  { status: "picked"; assets: FileAsset[] } | { status: "cancelled" } | { status: "failed"; message: string }
+> {
+  try {
+    const lib = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsMultipleSelection: true,
+      selectionLimit: 10,
+      quality: 0.6,
+      exif: false,
+    });
+    if (lib.canceled || !lib.assets?.length) return { status: "cancelled" };
+    return {
+      status: "picked",
+      assets: lib.assets.map((a, i) => {
+        const ext = (a.uri.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+        return { uri: a.uri, name: `photo-${Date.now()}-${i}.${ext}`, mimeType: a.mimeType || `image/${ext === "png" ? "png" : "jpeg"}` };
+      }),
+    };
+  } catch (e: any) {
+    return { status: "failed", message: e?.message || "Could not get the photos." };
+  }
+}
+
+const NS_ONE = "/api/method/upande_livestock.serverscripts.animals";
+
+/** One of her pictures becomes her profile photo. Online only; the server decides. */
+export async function setProfilePhoto(animal: string, photo: AnimalPhoto): Promise<void> {
+  const client = await getClient();
+  const res = photo.name
+    ? await client.post(`${NS_ONE}.set_animal_profile_photo.set_animal_profile_photo`, { animal, file: photo.name })
+    : await client.post(`${NS}.add_animal_photo`, { animal, file_url: photo.url, context: "profile" });
+  const m = res.data?.message;
+  if (!m || m.error) throw new OpsError(m?.error || "The profile photo was not changed.", m?.code);
+}
+
+/** The manager deletes one of her pictures. Online only. */
+export async function deleteAnimalPhoto(animal: string, photo: AnimalPhoto): Promise<void> {
+  const client = await getClient();
+  const res = await client.post(`${NS_ONE}.delete_animal_photo.delete_animal_photo`, { animal, file: photo.name });
+  const m = res.data?.message;
+  if (!m || m.error) throw new OpsError(m?.error || "The photo was not deleted.", m?.code);
+}

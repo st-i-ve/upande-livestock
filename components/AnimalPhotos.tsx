@@ -8,7 +8,6 @@ import {
   FlatList,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -23,13 +22,18 @@ import { RADIUS, font } from "@/constants/theme";
 import { useAuthStore } from "@/src/auth/authStore";
 import {
   fileUri,
+  deleteAnimalPhoto,
   pickAnimalPhoto,
+  pickAnimalPhotos,
+  setProfilePhoto,
   type AnimalPhoto,
   type PhotoContext,
 } from "@/src/frappe/animalPhotos";
+import { canManageSires } from "@/src/auth/can";
+import { mayDeletePhoto, maySetProfile, planGalleryAdds } from "@/src/frappe/galleryPlan";
 import { getAnimalCase } from "@/src/frappe/treatment";
 import { useQuery } from "@tanstack/react-query";
-import { useAnimalGallery } from "@/src/hooks/useAnimalGallery";
+import { useAnimalGallery, useRefreshGallery } from "@/src/hooks/useAnimalGallery";
 import { useCanRecord } from "@/src/hooks/useCanRecord";
 import { useAddAnimalPhoto } from "@/src/hooks/mutations";
 import { useColors } from "@/src/hooks/useColors";
@@ -82,8 +86,11 @@ export function AnimalPhotos({
   id,
   isCalf,
   hasCalved,
+  profileUrl,
 }: {
   id: string;
+  /** Her current profile photo (marked in the grid). */
+  profileUrl?: string | null;
   /** Birth photo is offered for a calf, or for a dam who has calved. */
   isCalf: boolean;
   hasCalved: boolean;
@@ -103,7 +110,7 @@ export function AnimalPhotos({
         <SectionTitle style={{ marginBottom: 0 }}>Photos{photos.length ? ` · ${photos.length}` : ""}</SectionTitle>
         {canRecord ? (
           <Button
-            label="Add photo"
+            label="Add photos"
             icon="camera"
             variant="outline"
             disabled={offline}
@@ -117,7 +124,7 @@ export function AnimalPhotos({
       {q.isLoading ? null : q.error && !photos.length ? (
         <Banner tone="warning">{extractFrappeError(q.error)}</Banner>
       ) : photos.length ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
+        <View style={s.grid}>
           {photos.map((p, i) => (
             <Pressable
               key={`${p.url}-${i}`}
@@ -127,19 +134,21 @@ export function AnimalPhotos({
               style={s.tile}
             >
               <Pic photo={p} thumb style={s.thumb} />
-              <View style={s.chip}>
-                <Text style={s.chipText} numberOfLines={1}>{p.source}</Text>
-              </View>
-              <Text style={s.tileDate}>{shortDate(p.date)}</Text>
+              {profileUrl === p.url ? (
+                <View style={s.chip}>
+                  <Text style={s.chipText} numberOfLines={1}>Profile</Text>
+                </View>
+              ) : null}
+              <Text style={s.tileDate} numberOfLines={1}>{shortDate(p.date)}{p.caption ? ` · ${p.caption}` : ""}</Text>
             </Pressable>
           ))}
-        </ScrollView>
+        </View>
       ) : (
         <Text style={s.note}>No photos yet.</Text>
       )}
 
       {viewing !== null ? (
-        <Viewer photos={photos} start={viewing} onClose={() => setViewing(null)} />
+        <Viewer photos={photos} start={viewing} onClose={() => setViewing(null)} animal={id} profileUrl={profileUrl} />
       ) : null}
       {adding ? (
         <AddSheet id={id} isCalf={isCalf} hasCalved={hasCalved} onClose={() => setAdding(false)} />
@@ -216,11 +225,55 @@ function ZoomPic({ photo, width, height }: { photo: AnimalPhoto; width: number; 
   );
 }
 
-export function Viewer({ photos, start, onClose }: { photos: AnimalPhoto[]; start: number; onClose: () => void }) {
+export function Viewer({
+  photos,
+  start,
+  onClose,
+  animal,
+  profileUrl,
+}: {
+  photos: AnimalPhoto[];
+  start: number;
+  onClose: () => void;
+  /** With the animal, the viewer offers Set as profile photo (and Delete to a manager). */
+  animal?: string;
+  profileUrl?: string | null;
+}) {
   const c = useColors();
+  const isManager = canManageSires(useAuthStore((st) => st.can));
+  const offline = useOffline();
+  const refresh = useRefreshGallery();
+  const [index, setIndex] = useState(start);
+  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const act = async (what: "profile" | "delete") => {
+    const ph = photos[index];
+    if (!animal || !ph) return;
+    const go = async () => {
+      setWorking(true);
+      setProblem(null);
+      try {
+        if (what === "profile") await setProfilePhoto(animal, ph);
+        else await deleteAnimalPhoto(animal, ph);
+        await refresh(animal);
+        onClose();
+      } catch (e) {
+        setProblem(extractFrappeError(e));
+      } finally {
+        setWorking(false);
+      }
+    };
+    if (what === "delete") {
+      Alert.alert("Delete this photo?", "It is removed from her photos for everyone.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: go },
+      ]);
+    } else {
+      await go();
+    }
+  };
   const s = useMemo(() => makeStyles(c), [c]);
   const { width, height } = useWindowDimensions();
-  const [index, setIndex] = useState(start);
   const p = photos[index];
   return (
     <Modal visible transparent={false} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
@@ -248,6 +301,17 @@ export function Viewer({ photos, start, onClose }: { photos: AnimalPhoto[]; star
               {p.uploaded_by ? ` · ${p.uploaded_by}` : ""}
             </Text>
             {p.ref_doctype !== "Animal" ? <Text style={s.infoRef}>{p.ref_name}</Text> : null}
+            {animal && !offline ? (
+              <View style={s.viewActions}>
+                {maySetProfile(p, profileUrl) ? (
+                  <Button label="Set as profile photo" icon="star-outline" variant="outline" disabled={working} onPress={() => act("profile")} style={s.addBtn} />
+                ) : null}
+                {mayDeletePhoto(isManager, p, profileUrl) ? (
+                  <Button label="Delete" icon="trash-can-outline" variant="outline" disabled={working} onPress={() => act("delete")} style={s.addBtn} />
+                ) : null}
+              </View>
+            ) : null}
+            {problem ? <Text style={s.infoRef}>{problem}</Text> : null}
           </View>
         ) : null}
       </GestureHandlerRootView>
@@ -279,6 +343,7 @@ function AddSheet({
   });
   const open = caseQ.data?.open_case ?? null;
   const purposes: Purpose[] = [
+    { key: "gallery", label: "More photos of her", hint: "Added to her photos; her profile picture stays as it is. Pick several from the gallery at once." },
     ...(open
       ? [{ key: "health_case" as const, label: "Health case", ref: open.name, hint: `${open.name}, open since ${open.opened_date}` }]
       : []),
@@ -294,6 +359,21 @@ function AddSheet({
 
   const go = async (p: Purpose, source: "camera" | "gallery") => {
     setNote(null);
+    if (p.key === "gallery" && source === "gallery") {
+      const many = await pickAnimalPhotos();
+      if (many.status === "cancelled") return;
+      if (many.status === "failed") return Alert.alert("Photos not added", many.message);
+      setBusy(true);
+      try {
+        for (const add of planGalleryAdds(id, many.assets)) await addPhoto.mutateAsync(add);
+        onClose();
+      } catch (e) {
+        if (alive.current) setNote(extractFrappeError(e));
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+      return;
+    }
     const r = await pickAnimalPhoto(source);
     if (r.status === "cancelled") return;
     if (r.status === "denied") return setNote("Camera not allowed. Use the gallery, or allow the camera in settings.");
@@ -341,8 +421,10 @@ const makeStyles = (c: ReturnType<typeof useColors>) =>
     addBtn: { flexGrow: 0, paddingVertical: 6 },
     note: { fontSize: 12, color: c.textSubtle, marginBottom: 6 },
     strip: { gap: 10, paddingBottom: 4 },
-    tile: { width: 104 },
-    thumb: { width: 104, height: 104, borderRadius: RADIUS.md },
+    grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    tile: { width: "31.5%" },
+    thumb: { width: "100%", aspectRatio: 1, borderRadius: RADIUS.md },
+    viewActions: { flexDirection: "row", gap: 8, marginTop: 8, flexWrap: "wrap" },
     chip: {
       position: "absolute", top: 6, left: 6, backgroundColor: "rgba(0,0,0,0.6)",
       borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1, maxWidth: 92,
