@@ -3,6 +3,8 @@ import { getClient, todayISO } from "@/src/services/api";
 
 export { todayISO };
 
+export type MilkPurpose = "Normal" | "Antibiotic" | "Colostrum";
+
 
 export type CreateMilkRecordingInput = {
   /** The id the offline queue gave this recording; the server files it once per id. */
@@ -16,8 +18,10 @@ export type CreateMilkRecordingInput = {
   discardedKg?: number;
   discardReason?: string;       // required by the server when discardedKg > 0
   discardReasonNotes?: string;  // required when the reason is "Other"
-  colostrumYieldKg?: number;
-  isColostrum?: boolean;
+  /** Normal (default), Antibiotic (withheld, never sold) or Colostrum (for calves). */
+  milkPurpose?: MilkPurpose;
+  /** The cows the milk came from; the server requires some for Antibiotic and Colostrum. */
+  animals?: { animal: string; yieldKg?: number }[];
   pricePerKg?: number;
   cowsMilked?: number;
   operator?: string;            // Employee name (optional)
@@ -47,13 +51,12 @@ export type CreateMilkRecordingInput = {
 export const createMilkRecording = async (
   input: CreateMilkRecordingInput,
 ): Promise<any> => {
-  const total = Number(input.totalYieldKg) || 0;
+  const total = Number(input.totalYieldKg) || 0; // may be 0 when every cow carries its own kg
   const discarded = Number(input.discardedKg) || 0;
-  const colostrum = input.isColostrum
-    ? Math.max(total - discarded, 0)
-    : Number(input.colostrumYieldKg) || 0;
-  const netYield = Math.max(total - discarded - colostrum, 0);
-  const price = input.pricePerKg ?? 0;
+  const netYield = Math.max(total - discarded, 0);
+  const purpose = input.milkPurpose ?? "Normal";
+  // Antibiotic and colostrum milk is never sold: no price, whatever an old item carried.
+  const price = purpose === "Normal" ? input.pricePerKg ?? 0 : 0;
   const revenue = price > 0 ? Math.round(netYield * price * 100) / 100 : 0;
 
   const body: Record<string, any> = {
@@ -64,13 +67,14 @@ export const createMilkRecording = async (
     discarded_kg: discarded,
     net_yield_kg: netYield,
   };
+  if (purpose !== "Normal") body.milk_purpose = purpose;
+  if (input.animals?.length)
+    body.animals = input.animals.map((a) => (a.yieldKg ? { animal: a.animal, yield_kg: a.yieldKg } : { animal: a.animal }));
   if (input.clientRef) body.client_ref = input.clientRef;
   if (discarded > 0 && input.discardReason) body.discard_reason = input.discardReason;
   if (discarded > 0 && input.discardReasonNotes)
     body.discard_reason_notes = input.discardReasonNotes;
   if (input.company) body.company = input.company;
-  if (input.isColostrum) body.is_colostrum = 1;
-  if (colostrum > 0) body.colostrum_yield_kg = colostrum;
   if (price > 0) body.price_per_kg = price;
   if (revenue > 0) body.milk_revenue = revenue;
   if (input.cowsMilked != null) body.cows_milked = input.cowsMilked;

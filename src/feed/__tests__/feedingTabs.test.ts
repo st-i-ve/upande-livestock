@@ -15,18 +15,18 @@ const caps = (o: { read?: string[]; create?: string[]; stock?: boolean }): Capab
 const ALL = { system: true, manual: true, day_sheet: true };
 
 test("the desk's tab order and labels", () => {
-  assert.deepEqual(FEEDING_TABS.map((t) => t.label), ["System", "Manual configuration", "Day sheet"]);
-  assert.deepEqual(feedingScreenTabs(ALL, null), ["system", "manual", "day_sheet"]);
+  assert.deepEqual(FEEDING_TABS.map((t) => t.label), ["System", "Manual configuration", "Day sheet", "Feed milk"]);
+  assert.deepEqual(feedingScreenTabs(ALL, null), ["system", "manual", "day_sheet", "milk"]);
 });
 
 test("only the tabs the farm switched on", () => {
-  assert.deepEqual(feedingScreenTabs({ system: true, manual: false, day_sheet: true }, null), ["system", "day_sheet"]);
-  assert.deepEqual(feedingScreenTabs({ system: false, manual: false, day_sheet: false }, null), []);
+  assert.deepEqual(feedingScreenTabs({ system: true, manual: false, day_sheet: true }, null), ["system", "day_sheet", "milk"]);
+  assert.deepEqual(feedingScreenTabs({ system: false, manual: false, day_sheet: false }, null), ["milk"]);
 });
 
 test("a tab the role cannot use is hidden", () => {
   const stores = caps({ read: ["Herds"], stock: true });
-  assert.deepEqual(feedingScreenTabs(ALL, stores), ["system", "manual", "day_sheet"]);
+  assert.deepEqual(feedingScreenTabs(ALL, stores), ["system", "manual", "day_sheet", "milk"]);
   const recorder = caps({ read: ["Herds"], create: ["Livestock Feed Actual"] });
   assert.deepEqual(feedingScreenTabs(ALL, recorder), ["day_sheet"]);
   assert.deepEqual(feedingScreenTabs(ALL, caps({ read: ["Herds"] })), []);

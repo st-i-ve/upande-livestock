@@ -11,6 +11,7 @@ import { recordMilkQuality } from "@/src/frappe/quality";
 import { addAnimalPhoto } from "@/src/frappe/animalPhotos";
 import { manufactureHerdFeed } from "@/src/frappe/feeding";
 import { manualFeed } from "@/src/frappe/manualFeed";
+import { recordCalfMilk } from "@/src/frappe/calfMilk";
 import { amendFeedDay, manufactureFeedActuals, resetFeedDay } from "@/src/frappe/feedActuals";
 
 import { drain, loadQueue, type PendingMutation, type PendingMutationType } from "./queue";
@@ -97,6 +98,7 @@ const HANDLERS: Record<PendingMutationType, Handler> = {
     if (p.action === "reset") return resetFeedDay(p.herd, p.date, i.id);
     return manufactureFeedActuals(p.herd, p.date, p.employee, i.id, p.feedSession, p.override);
   },
+  CalfMilk: (p, i) => recordCalfMilk(withRef(p, i as PendingMutation)),
   // The picture goes up after its record (same keys, queued later). A photo of a
   // treatment still in the queue names it by client_ref; the server finds the case.
   AnimalPhoto: (p, i) => addAnimalPhoto({ ...p, clientRef: i.id }),

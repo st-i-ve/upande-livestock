@@ -3,6 +3,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import AnimalFeed from "@/components/feed/AnimalFeedScreen";
+import FeedMilk from "@/components/feed/FeedMilkScreen";
+import { MILK_BLUE, ToneChip } from "@/components/ToneChip";
 import FeedDay from "@/components/feed/FeedDayScreen";
 import { Banner } from "@/components/Banner";
 import { Chip, Chips } from "@/components/Chips";
@@ -64,14 +66,20 @@ export default function Feeding() {
     shown.length > 1 ? (
       <View style={s.bar}>
         <Chips>
-          {FEEDING_TABS.filter((t) => shown.includes(t.key)).map((t) => (
-            <Chip key={t.key} label={t.label} active={tab === t.key} onPress={() => choose(t.key)} />
-          ))}
+          {FEEDING_TABS.filter((t) => shown.includes(t.key)).map((t) =>
+            t.key === "milk" ? (
+              <ToneChip key={t.key} label={t.label} color={MILK_BLUE} active={tab === t.key} onPress={() => choose(t.key)} />
+            ) : (
+              <Chip key={t.key} label={t.label} active={tab === t.key} onPress={() => choose(t.key)} />
+            ),
+          )}
         </Chips>
       </View>
     ) : null;
 
-  return tab === "day_sheet" ? (
+  return tab === "milk" ? (
+    <FeedMilk bar={bar} />
+  ) : tab === "day_sheet" ? (
     <FeedDay bar={bar} />
   ) : (
     <AnimalFeed mode={tab} onMode={choose} bar={bar} />

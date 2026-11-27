@@ -32,6 +32,8 @@ export type PendingMutationType =
   | "Feeding"
   /** Feeding day sheet: amend / reset / mix the day's actuals. */
   | "FeedDay"
+  /** Colostrum fed to calves (record_calf_milk). */
+  | "CalfMilk"
   /** The older Quality screen's figures against a recorded milking. */
   | "MilkQuality"
   /** An animal photo: uploaded after its record, linked by client_ref. */

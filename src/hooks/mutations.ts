@@ -6,6 +6,7 @@ import { AnimalEventInput } from "@/src/frappe/animalEvent";
 import { CreateCheckUpInput } from "@/src/frappe/checkUp";
 import { TreatAnimalInput } from "@/src/frappe/treatment";
 import { CreateMilkRecordingInput } from "@/src/frappe/milkRecording";
+import type { CalfMilkInput } from "@/src/frappe/calfMilk";
 import { RecordQualityInput } from "@/src/frappe/milkQualityTest";
 import type { FileAsset } from "@/src/frappe/files";
 import type { PhotoContext } from "@/src/frappe/animalPhotos";
@@ -126,10 +127,28 @@ export const useCreateMilkRecording = () => {
         "MilkRecording",
         // `offline` only when there was no signal: it asks the server for its day of grace.
         { ...input, offline: await noSignal(), capturedAt: nowStamp() },
-        `Milk · ${input.herd}${input.milkingTime ? ` · ${input.milkingTime}` : ""}`,
+        `${input.milkPurpose && input.milkPurpose !== "Normal" ? `${input.milkPurpose} milking` : "Milk"} · ${input.herd}${input.milkingTime ? ` · ${input.milkingTime}` : ""}`,
         [`herd:${input.herd}`],
       ),
     onSuccess: () => invalidateAll(qc),
+  });
+};
+
+/** Colostrum fed to calves: queued like every recording, keyed by the calves picked. */
+export const useFeedCalfMilk = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: Omit<CalfMilkInput, "clientRef">): Promise<OfflineMutationResult> =>
+      save(
+        "CalfMilk",
+        input,
+        `Colostrum fed · ${input.animals.length} ${input.animals.length === 1 ? "calf" : "calves"}`,
+        input.animals,
+      ),
+    onSuccess: () => {
+      invalidateAll(qc);
+      qc.invalidateQueries({ queryKey: ["feedMilkOptions"] });
+    },
   });
 };
 

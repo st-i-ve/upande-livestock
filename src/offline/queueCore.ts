@@ -277,6 +277,7 @@ const TITLES: Record<string, string> = {
   Weights: "Weights",
   Feeding: "Feeding",
   FeedDay: "Feeding day sheets",
+  CalfMilk: "Milk fed to calves",
   HerdMoves: "Herd moves",
   AnimalPhoto: "Photos",
   AnimalDisposal: "Disposals",
@@ -285,7 +286,7 @@ const TITLES: Record<string, string> = {
 
 const ORDER = [
   "MilkRecording", "AnimalEvent", "HerdMoves", "AnimalDiagnosis", "Treatment", "Weights",
-  "Feeding", "FeedDay", "MilkQualityTest", "MilkQuality", "AnimalDisposal", "AnimalPhoto",
+  "Feeding", "FeedDay", "CalfMilk", "MilkQualityTest", "MilkQuality", "AnimalDisposal", "AnimalPhoto",
 ];
 
 /** Waiting records grouped by kind (photos last, as the sync bar orders its parts), and the

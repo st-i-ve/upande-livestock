@@ -1,7 +1,11 @@
 
 import React, { useMemo, useState } from "react";
-import { Alert, StyleSheet, Text } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 
+import { CowPicker, type PickedCow } from "@/components/CowPicker";
+import { Chips } from "@/components/Chips";
+import { MILK_BLUE, ToneChip } from "@/components/ToneChip";
+import type { MilkPurpose } from "@/src/frappe/milkRecording";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { toHHMM, toISODate } from "@/components/DateTimeField";
@@ -49,23 +53,36 @@ export default function Milk() {
   const [time, setTime] = useState(() => toHHMM(new Date()));
   const [totalKg, setTotalKg] = useState("");
   const [remarks, setRemarks] = useState("");
+  const [purpose, setPurpose] = useState<MilkPurpose>("Normal");
+  const [cows, setCows] = useState<PickedCow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   // Left by a tab switch with input in it: kept for "Continue recording".
   useRecordDraft({
     title: "Milk recording",
-    state: { herd, time, totalKg, remarks },
-    filled: !!herd || !!totalKg.trim() || !!remarks.trim(),
+    state: { herd, time, totalKg, remarks, purpose, cows },
+    filled: purpose !== "Normal" || !!herd || !!totalKg.trim() || !!remarks.trim(),
     restore: (x) => {
       setHerd(x.herd);
       setTime(x.time);
       setTotalKg(x.totalKg);
       setRemarks(x.remarks);
+      setPurpose(x.purpose ?? "Normal");
+      setCows(x.cows ?? []);
     },
   });
 
-  const kg = Number(totalKg) || 0;
-  const canSubmit = !!herd && kg > 0 && !mutation.isPending;
+  const special = purpose !== "Normal";
+  const accent = purpose === "Antibiotic" ? c.danger : MILK_BLUE;
+  const cowKg = cows.reduce((a, x) => a + (Number(x.kg) || 0), 0);
+  const allCowsHaveKg = cows.length > 0 && cows.every((x) => Number(x.kg) > 0);
+  // Cows with their own kg add up to the total; otherwise the typed total stands.
+  const kg = Number(totalKg) || (allCowsHaveKg ? Math.round(cowKg * 1000) / 1000 : 0);
+  const canSubmit = !!herd && kg > 0 && (!special || cows.length > 0) && !mutation.isPending;
+  const changeHerd = (next: string) => {
+    setHerd(next);
+    setCows([]);
+  };
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -79,7 +96,11 @@ export default function Milk() {
         recordingDate: date,
         milkingTime: time,
         totalYieldKg: kg,
-        cowsMilked: herdDoc?.cnt || undefined,
+        milkPurpose: purpose,
+        animals: special
+          ? cows.map((x) => ({ animal: x.id, yieldKg: Number(x.kg) > 0 ? Number(x.kg) : undefined }))
+          : undefined,
+        cowsMilked: special ? cows.length : herdDoc?.cnt || undefined,
         // No pricePerKg: the Milk Recording server script pulls it from
         // Livestock Settings (custom_milk_price_per_kg). Sending a copy from
         // the handset would override the real figure with whatever was
@@ -108,11 +129,29 @@ export default function Milk() {
       ) : null}
       {error ? <Banner tone="danger">{error}</Banner> : null}
 
+      <Chips>
+        <ToneChip label="Normal milking" active={purpose === "Normal"} color={c.text} onPress={() => setPurpose("Normal")} />
+        <ToneChip label="Antibiotic milk" active={purpose === "Antibiotic"} color={c.danger} onPress={() => setPurpose("Antibiotic")} />
+        <ToneChip label="Colostrum" active={purpose === "Colostrum"} color={MILK_BLUE} onPress={() => setPurpose("Colostrum")} />
+      </Chips>
+      {purpose === "Antibiotic" ? (
+        <Banner tone="danger">
+          Antibiotic milk is stocked tagged and never sold. The whole milking is withheld. Pick the cows it came from.
+        </Banner>
+      ) : null}
+      {purpose === "Colostrum" ? (
+        <View style={[s.colostrum, { borderColor: MILK_BLUE, backgroundColor: `${MILK_BLUE}14` }]}>
+          <Text style={{ color: MILK_BLUE, fontSize: 13 }}>
+            Colostrum is stocked in the colostrum store for calves and never sold. Pick the cows it came from.
+          </Text>
+        </View>
+      ) : null}
+
       <Field label="Herd">
         {milkingHerds.length ? (
           <Picker
             value={herd || "Select a milking herd"}
-            onChange={(next) => setHerd(next)}
+            onChange={changeHerd}
             options={milkingHerds}
           />
         ) : (
@@ -124,7 +163,13 @@ export default function Milk() {
         <TimeCounter value={time} onChange={setTime} />
       </Field>
 
-      <Field label="Total yield (kg)">
+      {special ? (
+        <Field label="Cows" help="Optional kg for each cow; if every cow has kg the total is worked out.">
+          <CowPicker herd={herd} value={cows} onChange={setCows} accent={accent} />
+        </Field>
+      ) : null}
+
+      <Field label="Total yield (kg)" help={special && allCowsHaveKg && !Number(totalKg) ? `From the cows: ${kg} kg` : undefined}>
         <Input
           value={totalKg}
           onChangeText={setTotalKg}
@@ -154,5 +199,6 @@ export default function Milk() {
 
 const makeStyles = (c: ReturnType<typeof useColors>) =>
   StyleSheet.create({
+    colostrum: { borderWidth: 1, borderRadius: 8, padding: 10, marginBottom: 8 },
     empty: { fontSize: 13, color: c.textMuted, paddingVertical: 10 },
   });
