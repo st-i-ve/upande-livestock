@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Alert } from "react-native";
 
 import { AnimalPickerButton } from "@/components/AnimalPickerButton";
@@ -15,6 +15,7 @@ import { Picker } from "@/components/Picker";
 import { Screen } from "@/components/Screen";
 import { SectionTitle } from "@/components/SectionTitle";
 import { CalfPhotoField } from "@/components/CalfPhotoField";
+import { fetchBookSuggestion, isBookNumber, normaliseBook } from "@/src/frappe/bookNumbers";
 import type { CalfInput } from "@/src/frappe/calves";
 import type { FileAsset } from "@/src/frappe/files";
 import { useAnimals } from "@/src/hooks/useAnimals";
@@ -33,6 +34,9 @@ import { useDisabledEvents } from "@/src/hooks/useDisabledEvents";
 type CalfRow = {
   key: number;
   sex: "Female" | "Male";
+  /** Suggested until the person types over it. */
+  bookNumber: string;
+  bookTouched: boolean;
   burnName: string;
   birthWt: string;
   coat: string;
@@ -47,6 +51,8 @@ let nextCalfKey = 1;
 const blankCalf = (): CalfRow => ({
   key: nextCalfKey++,
   sex: "Female",
+  bookNumber: "",
+  bookTouched: false,
   burnName: "",
   birthWt: "",
   coat: "",
@@ -93,6 +99,41 @@ export default function Calving() {
     const t = sex === "Female" ? settings?.female_calf_herd : settings?.male_calf_herd;
     return t && herds.some((h) => h.n === t) ? t : (herds[0]?.n ?? "");
   };
+  // Fill each calf's number the person has not typed over: one request per sex
+  // so twins are consecutive. Offline, the phone falls back to what it has seen.
+  const suggestKey =
+    (isBackdating ? backdateDate : serverToday) +
+    "|" + calves.map((c) => `${c.key}:${c.sex}:${c.isStillborn ? 1 : 0}:${c.bookTouched ? 1 : 0}`).join("|");
+  const [offlineSuggestion, setOfflineSuggestion] = useState(false);
+  useEffect(() => {
+    if (outcome !== "Live Birth") return;
+    let live = true;
+    void (async () => {
+      for (const sex of ["Female", "Male"] as const) {
+        const group = calves.filter((c) => c.sex === sex && !c.isStillborn);
+        if (!group.length) continue;
+        const r = await fetchBookSuggestion(
+          sex,
+          isBackdating ? backdateDate : serverToday,
+          group.length,
+          animals.map((a) => a.id),
+        );
+        if (!live) return;
+        setOfflineSuggestion(r.offline);
+        setCalves((s) => {
+          let k = 0;
+          return s.map((c) =>
+            c.sex !== sex || c.isStillborn || c.bookTouched ? c : { ...c, bookNumber: r.ids[k++] ?? c.bookNumber },
+          );
+        });
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestKey, outcome]);
+
   const patchCalf = (key: number, patch: Partial<CalfRow>) =>
     setCalves((cs) => cs.map((c) => (c.key === key ? { ...c, ...patch } : c)));
 
@@ -122,7 +163,7 @@ export default function Calving() {
     if (!operator) return setError(missingMessage);
     if (!dam) return setError("Pick the dam (mother).");
     if (outcome === "Live Birth" && calves.some((c) => !c.isStillborn && !c.burnName.trim())) {
-      return setError("Give every live calf a name. Its book number is assigned when you save.");
+      return setError("Give every live calf a name.");
     }
 
     // A pregnancy loss is not a calving with a bad outcome. It closes the
@@ -165,6 +206,7 @@ export default function Calving() {
             ? calves.map(
                 (c): CalfInput => ({
                   sex: c.sex,
+                  bookNumber: c.isStillborn ? undefined : normaliseBook(c.bookNumber) || undefined,
                   burnName: c.burnName.trim(),
                   birthWeightKg: c.birthWt ? Number(c.birthWt) : undefined,
                   coatColour: c.coat || undefined,
@@ -184,7 +226,7 @@ export default function Calving() {
       Alert.alert(
         "Calving saved",
         nCalves
-          ? `${dam.name} calved ${nCalves === 1 ? "one calf" : `${nCalves} calves`}. Kept on this phone and sent when there is signal; the calves get their book numbers then.`
+          ? `${dam.name} calved ${nCalves === 1 ? "one calf" : `${nCalves} calves`}. Kept on this phone and sent when there is signal; the server checks the book numbers then.`
           : `${dam.name} marked as calved (${outcome}). Kept on this phone and sent when there is signal.`,
       );
       clearDraft();
@@ -272,17 +314,32 @@ export default function Calving() {
               <SectionTitle>{calves.length > 1 ? `Calf ${i + 1} of ${calves.length}` : "Calf details"}</SectionTitle>
               <Field label="Sex">
                 <Chips>
-                  <Chip label="Female" active={c.sex === "Female"} onPress={() => patchCalf(c.key, { sex: "Female", herdPick: "" })} />
-                  <Chip label="Male" active={c.sex === "Male"} onPress={() => patchCalf(c.key, { sex: "Male", herdPick: "" })} />
+                  <Chip label="Female" active={c.sex === "Female"} onPress={() => patchCalf(c.key, { sex: "Female", herdPick: "", bookTouched: false })} />
+                  <Chip label="Male" active={c.sex === "Male"} onPress={() => patchCalf(c.key, { sex: "Male", herdPick: "", bookTouched: false })} />
                   <Chip label="Stillborn" active={c.isStillborn} onPress={() => patchCalf(c.key, { isStillborn: !c.isStillborn })} />
                 </Chips>
               </Field>
-              <Field
-                label="Calf book number"
-                help={c.sex === "Female" ? "A series (heifer). The next number is given when you save." : "B series (bull). The next number is given when you save."}
-              >
-                <Input value={c.isStillborn ? "None - stillborn" : "Book no. assigned on save"} editable={false} />
-              </Field>
+              {c.isStillborn ? null : (
+                <Field
+                  label="Calf book number"
+                  help={
+                    c.bookNumber && !isBookNumber(c.bookNumber)
+                      ? "Not a book number - it looks like A063/26 (A heifer, B bull, 3 digits, /, birth year)."
+                      : offlineSuggestion
+                        ? "Suggested from this phone's last sync. If someone used it meanwhile, the calving will wait under Needs attention for you to change it."
+                        : c.sex === "Female"
+                          ? "A series (heifer), suggested. Change it if the paper says otherwise."
+                          : "B series (bull), suggested. Change it if the paper says otherwise."
+                  }
+                >
+                  <Input
+                    value={c.bookNumber}
+                    onChangeText={(v) => patchCalf(c.key, { bookNumber: v.toUpperCase(), bookTouched: true })}
+                    autoCapitalize="characters"
+                    placeholder="A063/26"
+                  />
+                </Field>
+              )}
               {c.isStillborn ? null : (
                 <>
                   <Field

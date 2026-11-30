@@ -4,12 +4,13 @@ import type { FileAsset } from "./files";
  * One calf of a calving. A calving carries one or more of these (twins, triplets);
  * each has its own sex, outcome, weight, photo and herd.
  *
- * There is no number here on purpose. The server gives every live calf the next
- * book number in its sex's series (A for a heifer, B for a bull) when the animal
- * is created, and the phone shows it afterwards.
+ * `bookNumber` is the number the screen suggested (A for a heifer, B for a bull)
+ * or the person typed. The server re-checks it when the calving syncs, and
+ * numbers the calf itself only when none is sent.
  */
 export type CalfInput = {
   sex: "Female" | "Male";
+  bookNumber?: string;
   burnName?: string;
   birthWeightKg?: number;
   coatColour?: string;

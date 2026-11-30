@@ -344,10 +344,11 @@ export const createAnimalEvent = async (
           }
         }
         rows.push({
-          // No number is sent: the server numbers every live calf (A for a
-          // heifer, B for a bull). A blank name is NOT a stillbirth;
-          // is_stillborn says so explicitly.
+          // The suggested or typed book number goes with the calf; the server
+          // re-checks it and refuses (needs attention) rather than renumber.
+          // A blank name is NOT a stillbirth; is_stillborn says so explicitly.
           sex: c.sex,
+          book_number: dead ? undefined : c.bookNumber?.trim() || undefined,
           burn_name: c.burnName?.trim() || undefined,
           birth_weight: c.birthWeightKg,
           herd: c.herd || undefined,
