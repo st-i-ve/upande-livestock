@@ -2,7 +2,7 @@
   "expo": {
     "name": "Upande Livestock",
     "slug": "upande-livestock",
-    "version": "1.1.1",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/upande_logo_no_bg.png",
     "scheme": "upandelivestock",
@@ -25,7 +25,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.stivewithani.upandelivestock",
-      "versionCode": 5101
+      "versionCode": 5200
     },
     "web": {
       "output": "static",
@@ -74,7 +74,7 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "runtimeVersion": "1.1",
+    "runtimeVersion": "1.2",
     "extra": {
       "router": {},
       "eas": {
@@ -135,7 +135,7 @@
             "app.json (native fields)": "c919c9a4feff"
           }
         },
-        "apkTag": "v1.1.1"
+        "apkTag": "v1.2.0"
       },
       "runtimeSdk": 58
     }
